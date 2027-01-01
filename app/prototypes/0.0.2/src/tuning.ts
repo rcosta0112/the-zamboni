@@ -6,10 +6,11 @@ import * as THREE from 'three/webgpu';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { settings } from './settings';
 import { ROCKS_MAX } from './terrain';
+import { addSaveRevert } from './saved-buttons';
 
 const ANTIALIAS_KEY = 'zamboni-01-antialias';
-/** Every folder on the panel (was false while the binoculars and scanner were built, their folders alone; owner, 2026-11-25: those done, back to every folder, theirs removed). */
-const ALL_FOLDERS = true as boolean;
+/** Every folder on the panel. False (owner, 2027-01-01): only the folders the recent work uses are shown (Rendering, the flight test's, Moons); the rest are kept behind this flag, not deleted. */
+const ALL_FOLDERS = false as boolean;
 
 /** Anti-aliasing (MSAA) is fixed when the renderer is created, so it's kept in local storage and applied on reload. Off unless turned on (owner, 2026-10-27). */
 export function antialiasEnabled(): boolean {
@@ -20,8 +21,28 @@ export function antialiasEnabled(): boolean {
   }
 }
 
+/** *save* / ↺ on a Rendering control: save rewrites the default in settings.ts (dev server), ↺ goes back to the value the page loaded with or last saved. */
+function savable(controller: { domElement: HTMLElement; updateDisplay(): unknown }, key: 'pixelRatio' | 'pixelated', changed: () => void): void {
+  let saved = settings[key] as number | boolean;
+  addSaveRevert(
+    controller,
+    () => {
+      const value = settings[key] as number | boolean;
+      void fetch('/__settings', { method: 'POST', body: JSON.stringify({ key, value }) }).then((r) => {
+        if (r.ok) saved = value;
+        else void r.text().then((t) => console.warn('[tuning] not saved:', t));
+      });
+    },
+    () => {
+      (settings as Record<string, unknown>)[key] = saved;
+      controller.updateDisplay();
+      changed();
+    },
+  );
+}
+
 export function createTuningPanel(onChange: { pixelRatio: () => void; outerDoors: () => void }, describeView: () => object) {
-  const gui = new GUI({ title: `Tuning · ${__VERSION__}  ( \` or View button )` });
+  const gui = new GUI({ width: 340, title: `Tuning · ${__VERSION__}  ( \` or View button )` });
 
   if (ALL_FOLDERS) {
 
@@ -368,10 +389,14 @@ export function createTuningPanel(onChange: { pixelRatio: () => void; outerDoors
   cut.add(settings, 'cameraCollidesFurniture').name('camera in front of crew quarters furniture');
   cut.add(settings, 'cameraCollidesBulkheads').name('camera in front of bulkheads, their doors');
 
+  }
+
   const render = gui.addFolder('Rendering');
   render.add(settings, 'pixelRatio', { 'high (1)': 1, 'low (0.5)': 0.5 }).name('quality').onChange(onChange.pixelRatio).listen();
-  render.add(settings, 'pixelRatio', 0.1, 3, 0.05).name('pixel ratio').onChange(onChange.pixelRatio).listen();
-  render.add(settings, 'pixelated').name('pixelated upscale').onChange(onChange.pixelRatio);
+  const ratio = render.add(settings, 'pixelRatio', 0.1, 3, 0.05).name('pixel ratio').onChange(onChange.pixelRatio).listen();
+  const pixelated = render.add(settings, 'pixelated').name('pixelated upscale').onChange(onChange.pixelRatio);
+  savable(ratio, 'pixelRatio', onChange.pixelRatio);
+  savable(pixelated, 'pixelated', onChange.pixelRatio);
   render.add({ antialias: antialiasEnabled() }, 'antialias').name('anti-aliasing (reloads)').onChange((on: boolean) => {
     try {
       localStorage.setItem(ANTIALIAS_KEY, on ? '1' : '0');
@@ -395,8 +420,6 @@ export function createTuningPanel(onChange: { pixelRatio: () => void; outerDoors
   gui
     .add({ view: () => void navigator.clipboard.writeText(JSON.stringify(describeView())) }, 'view')
     .name('Copy view (for a screenshot)');
-
-  }
 
   // Everything starts collapsed: the folders, and the panel itself.
   for (const folder of gui.foldersRecursive()) folder.close();

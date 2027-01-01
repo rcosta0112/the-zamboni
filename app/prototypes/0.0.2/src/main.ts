@@ -55,6 +55,7 @@ import { Announce } from './flight-test/announce';
 import { keptApart } from './merge-rooms';
 import { Stats } from './stats';
 import { antialiasEnabled, createTuningPanel } from './tuning';
+import { moonsFolder } from './moons/moons-folder';
 import { updateVisibility } from './visibility';
 import { Wind } from './wind';
 import { createWorld, updateWorld } from './world';
@@ -623,6 +624,7 @@ async function start(): Promise<void> {
     doorsOpen: ship?.doors.filter((d) => d.open).map((d) => d.name) ?? [],
     wearingJetpack: settings.wearingJetpack,
   }));
+  moonsFolder(gui, world.moons, () => director?.current ?? null); // where the moons sit in this scene
   if (FLIGHT_TEST) {
     shipFlight!.folder(gui); // her seat's controls (take-off and landing), on top
     overlayFolder(gui); // the 2D overlay's switch

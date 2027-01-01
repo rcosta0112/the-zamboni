@@ -1,7 +1,7 @@
 ## Opening
 
 *Interior: the cockpit*
-
+*Date: Day 1, 10:13*
 ### Cockpit
 
 **Ogawa** *(over the comms)*

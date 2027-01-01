@@ -3,6 +3,7 @@
 // Written for moons.html; promote to packages/ when a second tuning page needs it (CLAUDE.md).
 
 import type GUI from 'three/addons/libs/lil-gui.module.min.js';
+import { addSaveRevert } from '../saved-buttons';
 
 type Leaf = number | string | boolean;
 type Tree = { [key: string]: Leaf | Tree };
@@ -48,22 +49,7 @@ export function savedGui(defaults: Tree, changed: () => void): SavedGui {
       for (const k of path.slice(0, -1)) node = node[k] as Tree;
       node[key] = value;
     };
-    const button = (label: string, title: string, run: () => void) => {
-      const b = document.createElement('button');
-      b.textContent = label;
-      b.title = title;
-      b.style.cssText = 'width:auto;height:18px;margin-left:3px;padding:0 5px;font-size:10px;line-height:16px;cursor:pointer;flex:none;background:#3a3f48;color:#ddd;border:1px solid #555;border-radius:3px';
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        run();
-      });
-      controller.domElement.appendChild(b);
-    };
-    // The widget gives way to the buttons (it is 100% wide, so they were pushed out of the panel).
-    const widget = controller.domElement.querySelector<HTMLElement>('.widget');
-    if (widget) Object.assign(widget.style, { width: 'auto', flex: '1 1 0', minWidth: '0' });
-    button('save', 'Save this value as the default', () => void save());
-    button('↺', 'Back to the saved default', revert);
+    addSaveRevert(controller, () => void save(), revert);
     all.push({ revert });
   };
   return {

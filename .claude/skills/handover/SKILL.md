@@ -14,7 +14,7 @@ Goal: the next session reads `CLAUDE.md` (automatic) + `doc/steps/current.md` an
 
 - What was done this session; what is built but **uncommitted**; what was **verified** (check, probe, smoke, screenshot) and what wasn't.
 - If `src/` changed and the full smoke hasn't run since, don't run it: write "smoke not run since <change>" in *How to verify* and say so in chat.
-- The **one next task** (the argument, if given; else the obvious next step; if it waits on the owner, say what it waits on and give the next task that doesn't).
+- **The ongoing task and its next step.** If this session was working on something that isn't finished, that is the next task: name it and the very next step (the argument, if given, overrides). Don't go looking for other unfinished work in the project. Only when nothing is ongoing, or the ongoing task waits on the owner, say what it waits on and give the next task that doesn't.
 - New owner decisions or rules from this session: confirm they're already in their real doc (plan, decision log, feature doc, `world.md`). If not, write them there now, not in `current.md`.
 
 ## 2. Rewrite `doc/steps/current.md` (60 lines at most; not a log)
@@ -22,6 +22,7 @@ Goal: the next session reads `CLAUDE.md` (automatic) + `doc/steps/current.md` an
 Keep its header, the version block, *Known traps* and *How to verify* (update the last-run line). Then:
 
 - **Top: "Next session: start here"**, at most ~8 lines, the part the next session must act on:
+  - **first line: the ongoing task and its next step**, in one sentence, so /continue can suggest it without surveying anything else;
   - the task, with its plan link and pass (and whether the owner's go is still needed);
   - **the files to open, exact paths** (and the code-map entry), plus what *not* to open if it's tempting and irrelevant;
   - the state it starts from (uncommitted files, dev server, page to test, e.g. http://localhost:5202/...);

@@ -147,6 +147,72 @@ function savedFlames(): Plugin {
   };
 }
 
+/**
+ * The game's tuning panel's *save* (dev only). POST /__settings { key, value } rewrites that key's default in
+ * src/settings.ts in place (the value only; the line's comment kept), for the keys of SAVABLE_SETTINGS only.
+ * POST /__scene-sky { scene, moons: { big: { azimuth, elevation }, tiny: {...} } } rewrites the `"sky"` line
+ * of public/scenes/<scene>.json (the scene must already have one: the moons are on in it). Neither hot-reloads
+ * the open page: the values are already live there.
+ */
+const SAVABLE_SETTINGS = ['pixelRatio', 'pixelated'];
+function savedTuning(): Plugin {
+  const settingsFile = new URL('./src/settings.ts', import.meta.url);
+  let wroteAt = 0;
+  return {
+    name: 'zamboni-tuning',
+    apply: 'serve',
+    handleHotUpdate(ctx) {
+      if (Date.now() - wroteAt < 3000 && (ctx.file.endsWith('/src/settings.ts') || ctx.file.includes('/public/scenes/'))) return [];
+    },
+    configureServer(server) {
+      const route = (path: string, work: (body: any) => object) =>
+        server.middlewares.use(path, (req, res) => {
+          const reply = (status: number, body: string) => {
+            res.statusCode = status;
+            res.setHeader('Content-Type', 'application/json');
+            res.end(body);
+          };
+          if (req.method !== 'POST') return reply(405, '{}');
+          let body = '';
+          req.on('data', (chunk) => (body += chunk));
+          req.on('end', () => {
+            try {
+              wroteAt = Date.now();
+              reply(200, JSON.stringify(work(JSON.parse(body))));
+            } catch (err) {
+              reply(400, JSON.stringify({ error: String(err) }));
+            }
+          });
+        });
+      route('/__settings', ({ key, value }) => {
+        if (!SAVABLE_SETTINGS.includes(key)) throw new Error(`not a savable setting: ${key}`);
+        if (!(typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value)))) throw new Error(`bad value for ${key}`);
+        const text = readFileSync(settingsFile, 'utf8');
+        const line = new RegExp(`^(  ${key}: )[^,\n]+,`, 'm');
+        if (!line.test(text)) throw new Error(`${key} not found in settings.ts`);
+        writeFileSync(settingsFile, text.replace(line, `$1${value},`));
+        return { saved: key };
+      });
+      route('/__scene-sky', ({ scene, moons }) => {
+        if (typeof scene !== 'string' || !/^[\w-]+$/.test(scene)) throw new Error('bad scene');
+        const file = new URL(`./public/scenes/${scene}.json`, import.meta.url);
+        const text = readFileSync(file, 'utf8');
+        const line = /^(\s*)"sky":.*$/m;
+        if (!line.test(text)) throw new Error(`scene ${scene} has no sky block (no moons in it)`);
+        const out: Record<string, { azimuth: number; elevation: number }> = {};
+        for (const id of ['big', 'tiny']) {
+          const { azimuth, elevation } = moons?.[id] ?? {};
+          if (![azimuth, elevation].every((v) => typeof v === 'number' && Number.isFinite(v))) throw new Error(`bad ${id}`);
+          out[id] = { azimuth: Math.round(azimuth * 10) / 10, elevation: Math.round(elevation * 10) / 10 };
+        }
+        const moonsText = Object.entries(out).map(([id, m]) => `"${id}": { "azimuth": ${m.azimuth}, "elevation": ${m.elevation} }`).join(', ');
+        writeFileSync(file, text.replace(line, `$1"sky": { "moons": { ${moonsText} } },`));
+        return { saved: scene };
+      });
+    },
+  };
+}
+
 export default defineConfig({
   // The interface (the start screen, with @zamboni/ui's components) is Svelte.
   plugins: [
@@ -157,6 +223,7 @@ export default defineConfig({
     savedPresets('/__shots', './public/cutscenes/shots.json', 'shots', 'shot', false),
     savedFlames(),
     savedMoons(),
+    savedTuning(),
   ],
   // Game files, fonts and UI images: this version's own, in public/ (Vite's default), served at the root.
   define: { __VERSION__: JSON.stringify(version) },
