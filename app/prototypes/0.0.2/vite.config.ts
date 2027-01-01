@@ -49,6 +49,52 @@ function savedPresets(route: string, path: string, key: string, item: string, ma
 }
 
 /**
+ * moons.html's per-control *save as default* (plan doc/plans/features/moons.md): GET /__moons reads
+ * src/moons/moons.json; POST /__moons { path: ['big', 'size'], value } writes that one value, which
+ * must already exist in the file (a number, a string or a boolean). The page fetches the file, so a save doesn't reload it.
+ */
+function savedMoons(): Plugin {
+  const file = new URL('./src/moons/moons.json', import.meta.url);
+  return {
+    name: 'zamboni-moons',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use('/__moons', (req, res) => {
+        const reply = (status: number, body: string) => {
+          res.statusCode = status;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(body);
+        };
+        if (req.method === 'GET') return reply(200, readFileSync(file, 'utf8'));
+        if (req.method !== 'POST') return reply(405, '{}');
+        let body = '';
+        req.on('data', (chunk) => (body += chunk));
+        req.on('end', () => {
+          try {
+            const { path, value } = JSON.parse(body) as { path: unknown; value: unknown };
+            if (!Array.isArray(path) || path.length === 0 || !path.every((k) => typeof k === 'string')) throw new Error('bad path');
+            if (!['number', 'string', 'boolean'].includes(typeof value)) throw new Error('bad value');
+            const data = JSON.parse(readFileSync(file, 'utf8'));
+            let at = data;
+            for (const key of path.slice(0, -1)) {
+              if (typeof at[key] !== 'object' || at[key] === null) throw new Error(`no ${path.join('.')}`);
+              at = at[key];
+            }
+            const last = path[path.length - 1] as string;
+            if (!(last in at) || typeof at[last] !== typeof value) throw new Error(`no ${path.join('.')} of that kind`);
+            at[last] = value;
+            writeFileSync(file, JSON.stringify(data, null, 2) + '\n');
+            reply(200, JSON.stringify({ saved: path.join('.') }));
+          } catch (err) {
+            reply(400, JSON.stringify({ error: String(err) }));
+          }
+        });
+      });
+    },
+  };
+}
+
+/**
  * flame-editor.html's save (plan doc/plans/features/flame-editor.md): POST /__flames { values: { key: value } }
  * rewrites those keys' defaults in src/settings.ts in place (the value only; the line's comment kept), only keys of
  * flame-keys.ts and values of their kind. The write doesn't hot-reload the open pages (the editor keeps its state;
@@ -110,6 +156,7 @@ export default defineConfig({
     savedPresets('/__planet/presets', './src/planet/presets.json', 'presets', 'preset'),
     savedPresets('/__shots', './public/cutscenes/shots.json', 'shots', 'shot', false),
     savedFlames(),
+    savedMoons(),
   ],
   // Game files, fonts and UI images: this version's own, in public/ (Vite's default), served at the root.
   define: { __VERSION__: JSON.stringify(version) },

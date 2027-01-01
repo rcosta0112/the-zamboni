@@ -90,6 +90,8 @@ Open items: **[`../tasks.md`](../tasks.md)** (the owner's list and the agent's q
 | [The planet's map and its quadrants (names in hex, from a random meridian)](features/non-linear-travel/planet-map.md) | The game's structure | Discussion 2026-11-22; the naming decided |
 | [Taking off and landing from the cockpit (the controls' order, no fail states, the displays, where the ship can land)](features/non-linear-travel/take-off-and-landing.md) | The game's structure | Discussion 2026-11-22 |
 | [A test scene for the flight interfaces (a separate `.blend`, placeholder controls, every flight action)](features/non-linear-travel/flight-test-scene.md) | The game's structure | Approved 2026-11-23, not started (SC-195); a prototype, not checked against the docs |
+| [Characters acting on their own in playable scenes (Ogawa's routine, Adam following Dr. Green)](features/npc-autonomy.md) | Not scheduled | Discussion 2026-12-01 |
+| [The moons in the sky (Big Moon and Tiny Moon: a copy of the planet generator, drawn in the background, placed per scene)](features/moons.md) | 0.0.2 | Approved 2027-01-01 (reviewed step by step); pass 1 next, in a new session (SC-201) |
 
 ## Plan format
 

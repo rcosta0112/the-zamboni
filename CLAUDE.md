@@ -27,6 +27,7 @@ A short third-person story/exploration game (visual novel × immersive sim) for 
 7. **Commit only when the owner asks.**
 8. **Flag a stale page after every edit** (owner, 2026-10-20): say when the running dev page needs a reload (or a server restart) to show the change truly, e.g. a Svelte or CSS change swapped in on top of old state, a re-exported file, `vite.config.ts`. **No flag means the owner tests without reloading.**
 9. **Give the dev server's link** (http://localhost:5202/ for 0.0.2, the current version; 5201 for the frozen 0.0.1) whenever there's something to look at.
+10. **Keep answers short** (owner, 2027-01-01). The owner can ask follow-up questions if they need more.
 
 ## Keeping the work cheap (owner, 2026-10-13)
 

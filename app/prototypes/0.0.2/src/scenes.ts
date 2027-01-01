@@ -27,6 +27,7 @@ import { Placement } from './crew';
 import type { WhenClosed } from './when-closed';
 import { Door } from './doors';
 import type { LandmarkPlace } from './landmarks';
+import type { SceneSky } from './moons/moon';
 import { settings } from './settings';
 import { updateShip, type Ship } from './ship';
 
@@ -41,6 +42,8 @@ export interface SceneData {
   ground?: { terrain: string; at: number };
   /** Buildings on that ground (landmarks.ts; 2026-11-07: the temple), placed from the ship's centre. */
   landmarks?: LandmarkPlace[];
+  /** The moons in the sky (moons/moon.ts; plan moons.md): each moon's place, and any other value over moons.json's defaults. Without it, no moons. */
+  sky?: SceneSky;
   setup: Command[];
   /** Run once the player takes over: the game begun, any cutscene before the scene over (chapter 1: Adam's line before *Get up*). */
   begin?: Command[];
@@ -89,6 +92,8 @@ export class SceneDirector {
   data: SceneData | null = null;
   /** Called with the scene's terrain (and where it's stopped, if the ship has landed on it), or null: the scenery (main.ts). */
   onTravel: ((terrain: string | null, parkedAt?: number) => void) | null = null;
+  /** Called with the scene's `sky` block, or null (main.ts: the moons). */
+  onSky: ((sky: SceneSky | null) => void) | null = null;
   /** The scene's `begin`, until `takeOver` runs it. */
   private begin: Command[] = [];
 
@@ -128,6 +133,7 @@ export class SceneDirector {
     settings.shipFlying = flying;
     if (scene.ground) this.onTravel?.(scene.ground.terrain, scene.ground.at);
     else this.onTravel?.(scene.travel?.terrain ?? null);
+    this.onSky?.(scene.sky ?? null);
     if (this.target.story?.get('ship_flying') !== undefined) this.target.story.set('ship_flying', flying);
     if (flying) {
       for (const id of this.ids(FLIGHT_LOCKED)) run({ do: 'lock', id }, this.target);

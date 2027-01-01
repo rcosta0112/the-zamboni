@@ -9,6 +9,12 @@
 import * as THREE from 'three/webgpu';
 import { abs, color, float, fract, fwidth, max, min, mix, mx_fractal_noise_float, positionWorld, smoothstep, uniform, vec3 } from 'three/tsl';
 import { settings } from './settings';
+import moonsFile from './moons/moons.json';
+import { createMoonSky, type MoonId, type MoonPreset, type MoonSky, type SceneSky, type SkyPreset } from './moons/moon';
+
+/** The moons' look: the defaults the test page saves (moons.json); a scene's `sky` block sets what differs (its places). */
+const MOON_DEFAULTS = moonsFile as unknown as { sky: SkyPreset; big: MoonPreset; tiny: MoonPreset };
+const sunVector = new THREE.Vector3();
 
 const FLOOR_SIZE = 400;
 
@@ -26,7 +32,10 @@ const gridOpacity = uniform(settings.showGrid ? 0.35 : 0);
 export interface World {
   sun: THREE.DirectionalLight;
   ambient: THREE.HemisphereLight;
-  sky: THREE.DataTexture;
+  /** The sky's background node: the gradient with the moons in it (moons/moon.ts). */
+  moons: MoonSky;
+  /** A scene's moons (its `sky` block), or none: the moons off. */
+  setMoons(sky: SceneSky | null): void;
   /** The same gradient, for metal to reflect (see `reflections`). */
   reflections: THREE.DataTexture;
   /** The landed ground (hidden while the ship flies: terrain.ts has its own). */
@@ -37,10 +46,21 @@ export interface World {
 export const sunColor: Readonly<THREE.Color> = SUN_COLOR;
 
 export function createWorld(scene: THREE.Scene): World {
-  // The world gradient, as an equirectangular texture: the visible background, as the World is
-  // in Blender. Its lighting is the hemisphere light below.
-  const sky = worldGradientTexture(8, 128);
-  scene.background = sky;
+  // The world gradient, as the World is in Blender: the visible background, a node (the same ramp per pixel
+  // from the view direction) so the moons can be mixed in where they are. Its lighting is the hemisphere light below.
+  const moons = createMoonSky(
+    { ...MOON_DEFAULTS.sky, live: false },
+    { big: { ...MOON_DEFAULTS.big, on: false }, tiny: { ...MOON_DEFAULTS.tiny, on: false } },
+    { horizon: settings.skyHorizon, middle: settings.skyMiddle, middleAt: settings.skyMiddleAt, top: settings.skyTop },
+  );
+  scene.background = null;
+  scene.backgroundNode = moons.node;
+  const setMoons = (sky: SceneSky | null): void => {
+    for (const id of ['big', 'tiny'] as MoonId[]) {
+      const set = sky?.moons?.[id];
+      Object.assign(moons.moons[id], MOON_DEFAULTS[id], set ?? {}, { on: set !== undefined });
+    }
+  };
   // For reflections on metal: the same gradient, wide enough for three's PMREM (it sizes its cube
   // from the texture's width; at 8 px it gave nothing). Not scene.environment: that would light
   // every material a second time. Only metallic materials get it (cutaway.ts), and metal has no
@@ -73,7 +93,7 @@ export function createWorld(scene: THREE.Scene): World {
   floor.receiveShadow = true;
   scene.add(floor);
 
-  return { sun, ambient, sky, reflections, floor };
+  return { sun, ambient, moons, setMoons, reflections, floor };
 }
 
 /**
@@ -137,6 +157,9 @@ export function updateWorld(world: World, scene: THREE.Scene, target: THREE.Vect
   }
   world.ambient.intensity = Math.PI * settings.worldStrength * THREE.MathUtils.lerp(1, settings.worldIndoors, insideAmount);
   scene.backgroundIntensity = settings.skyStrength;
+  // The moons: lit by this sun (their phase), their wash-out following the scene's haze.
+  world.moons.sky.washMode = settings.haze ? MOON_DEFAULTS.sky.washMode : 0;
+  world.moons.apply(sunVector.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)));
   scene.environmentIntensity = settings.metalReflections; // no scene.environment: this scales the metals' envNode
 
   const f = scene.fog as THREE.Fog;
@@ -150,11 +173,7 @@ export function updateWorld(world: World, scene: THREE.Scene, target: THREE.Vect
   if (key !== builtFrom) {
     builtFrom = key;
     WORLD_RAMP = skyRamp();
-    // A new background: three turns it into a cube map once and keeps that until the texture is disposed.
-    const old = world.sky;
-    world.sky = worldGradientTexture(old.image.width, old.image.height);
-    scene.background = world.sky;
-    old.dispose();
+    world.moons.setGradient(settings.skyHorizon, settings.skyMiddle, settings.skyMiddleAt, settings.skyTop);
     fillGradient(world.reflections);
     world.ambient.color.copy(upperHemisphereColor());
     world.ambient.groundColor.copy(linearColor(WORLD_RAMP[0]![1]));

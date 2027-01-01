@@ -1,6 +1,20 @@
 # Decision Log
 
-A running record of project decisions: technology, architecture, pipeline, scope, story direction and documentation. Newest first. Each entry is headed `## [YYYY-MM-DD] — Title (area)` and follows **Context → Decision → Alternatives considered → Rationale → Status**. When a decision changes, add an **Update (date):** note under the entry instead of rewriting it, so the history stays visible.
+A running record of project decisions: technology, architecture, pipeline, scope, story direction and documentation. Newest first. Each entry is headed `## [2027-01-01] — The moons are drawn in the sky's background node (architecture / feature)
+
+**Context:** Part 1's two moons (Big Moon fills the screen when looked at, Tiny Moon a small marble) should be in the sky of the outdoor scenes, in the planet's visual style, cheap, and partly hidden by the fog and hills. Sprites 3000 units up (Part 1) would be fogged grey or pasted on.
+
+**Decision:** `scene.backgroundNode` (moons/moon.ts): the sky gradient computed per pixel from the view direction, each moon an analytic sphere hit whose size is an angle. Fog never touches a background, so the moon's haze is its own: an air-mass wash-out `1 − exp(−τ / sin(elevation))` toward the sky, per pixel. A copy of the planet's generator (`fbm`, `ramp`, `seedOffset` imported; the planet untouched), its surface baked once into a disc texture (live shading only while tuning). Fixed in the sky, placed by a scene's `sky` block (no block: no moons, nothing paid), phase automatic from the sun with a manual override. Defaults in `moons.json`, tuned on `moons.html`.
+
+**Alternatives considered:** sprites or sky-dome meshes following the camera (fogged or pasted on; the node avoids depth and order trouble); live shading in the game (about 0.5 ms per megapixel, paid even where walls cover it); a sky clock with drift (the owner: fixed looks more natural).
+
+**Rationale:** an angle for size, no far plane, the hills' haze covering a low moon for free, one shader with every mode a uniform.
+
+**Status:** Decided, built (pass 1 the test page, pass 2 the game: landed, flight, 0400). See [`plans/features/moons.md`](plans/features/moons.md).
+
+---
+
+## [YYYY-MM-DD] — Title (area)` and follows **Context → Decision → Alternatives considered → Rationale → Status**. When a decision changes, add an **Update (date):** note under the entry instead of rewriting it, so the history stays visible.
 
 ## Index
 
@@ -8,6 +22,7 @@ A running record of project decisions: technology, architecture, pipeline, scope
 
 | Date | Decision | Area | In one line |
 |---|---|---|---|
+| 2027-01-01 | The moons are drawn in the sky's background node, from a copy of the planet's generator | architecture / feature | The sky is a node (the gradient per pixel from the view direction) with each moon an analytic sphere in it: fixed by a scene's `sky` block, lit by the sun, washed out by an air-mass haze; the surface baked once into a disc; the planet generator untouched ([plan](plans/features/moons.md)). |
 | 2026-11-25 | No commands from Dr. Green; each station's crew member reports their own action | story / feature | Dr. Green isn't the captain: Dr. Ogawa says "I got a bearing on a signal on [quadrant]", Adam Red says "Setting course to [quadrant]"; replaces the travel interface's *"Adam, please set a course to …"* framing |
 | 2026-11-22 | Dr. Green flies the ship from her seat; the player has no direct control | scope | In the cockpit idea ([travel interface](plans/features/non-linear-travel/travel-interface.md)), the player takes off and lands with the engines' rotation and power; Dr. Green flies while seated, never steered directly; supersedes *the crew pilot it in cutscenes only* when that feature is built |
 | 2026-11-20 | Flight shots: generated, picked by the owner in an editor | cutscenes | Flybys, landings, take-offs from a generator; the owner picks seeds in a shot editor and names them in the script (`# shot:`); random play kept; a dev-only tools page |

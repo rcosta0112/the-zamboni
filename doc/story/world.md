@@ -27,3 +27,5 @@
 - **The region the crew explore is the one seen at the end of the planet shot (0050).** (2026-11-24)
 > **[Agent comment]** Worked out from the shot's last frame: centred at north–south 74°, east–west 199.5° (meridian 111.4°), quadrant `04A-0C7`, about 16° north of the equator; the frame is about 117° of the globe wide.
 - **Adam is the co-pilot and the navigator** in most scenes (one person, two bodies): that's why Dr. Green asks them to set the course. Adam is also **the backup pilot** who flies the ship when she doesn't. (2026-11-23)
+- **The planet has two moons, Big Moon and Tiny Moon** (Part 1's), both in the sky of the outdoor scenes. (2027-01-01)
+> **[Agent comment]** Built from the owner's request for the game's sky: Big Moon fills most of the screen when looked at straight on (about 45° across), Tiny Moon is a small marble (about 3.5°); fixed in the sky, lit by the sun, hazier near the horizon. Their places are a per-scene `sky` block; [plan](../plans/features/moons.md).

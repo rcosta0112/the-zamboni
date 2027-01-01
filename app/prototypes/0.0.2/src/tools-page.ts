@@ -17,7 +17,10 @@ interface Tool {
 
 /** Category → its pages, in order. */
 const TOOLS: Record<string, Tool[]> = {
-  Scenery: [{ name: 'Planet', href: '/planet.html', about: 'The planet seen from space (scene 0050): look, presets.' }],
+  Scenery: [
+    { name: 'Planet', href: '/planet.html', about: 'The planet seen from space (scene 0050): look, presets.' },
+    { name: 'Moons', href: '/moons.html', about: 'Big Moon and Tiny Moon in the landed sky: Dr. Green and the terrain, no ship; every value saved as a default (SC-201).' },
+  ],
   Materials: [{ name: 'Water and ice', href: '/water-test.html', about: 'The pond water and the ice shaders, on a test page (SC-181).' }],
   Sound: [
     { name: 'Synth', href: '/synth.html', about: 'Sounds made in code: the temple light’s patch.' },

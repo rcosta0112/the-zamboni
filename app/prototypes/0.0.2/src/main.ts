@@ -483,6 +483,15 @@ async function start(): Promise<void> {
       const lit = treadmill;
       landmarks = new Landmarks(scene, physics, (m) => lit.lightOutside(m, false), lit.landmarkLight);
       // Landed on the terrain (the landed scene): her ground is its hills, not the flat snow's.
+      // The moons: a scene with a `sky` block shows them; their discs are baked once, at the first scene that has them.
+      let moonsBaked = false;
+      director.onSky = (sky) => {
+        world.setMoons(sky);
+        if (sky?.moons && !moonsBaked) {
+          moonsBaked = true;
+          void world.moons.bake(renderer).then((ms) => console.info(`[0.0.2] moons: discs baked in ${ms.toFixed(0)} ms`));
+        }
+      };
       director.onTravel = (terrain, parkedAt) =>
         void treadmill
           ?.set(terrain, parkedAt)
