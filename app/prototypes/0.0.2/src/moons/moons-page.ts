@@ -1,15 +1,23 @@
 // moons.html: the moons' test scene (plan: doc/plans/features/moons.md, pass 1), dev only (not in the
 // build). Dr. Green and the exterior only (the landed terrain, its hills, the sky, the fog, the sun):
-// no ship. Drag to look round, the wheel zooms like the binoculars (2x-10x). Every control has *save*
-// (the value becomes the default, written to src/moons/moons.json through the dev server) and ↺ (back
-// to it). `window.__moons` is the hook for probes.
+// no ship. She is the game's own character (character.ts, physics on the terrain's hills) under the
+// game's own camera and input: WASD / left stick to walk, Shift walks, C jumps, Space flies only with a
+// jetpack (none here), click the page and the mouse / right stick looks (Esc frees the mouse). The game's
+// third-person camera can't look far up, so **V** (or the panel) switches to a first-person *sky view* at
+// her eyes: look anywhere, the wheel zooms like the binoculars (1x-10x). Every control has *save* (the
+// value becomes the default, written to src/moons/moons.json through the dev server) and ↺ (back to it).
+// `window.__moons` is the hook for probes.
 
 import * as THREE from 'three/webgpu';
 import GUI from 'three/addons/libs/lil-gui.module.min.js';
 import { settings } from '../settings';
 import { createWorld, sunDegrees, updateWorld } from '../world';
 import { Treadmill } from '../terrain';
-import { loadModels, type AnimatedModel } from '../model';
+import { loadModels } from '../model';
+import { Character } from '../character';
+import { FollowCamera } from '../camera';
+import { Input } from '../input';
+import { Physics } from '../physics';
 import { createMoonSky, type MoonId, type MoonPreset, type SkyPreset } from './moon';
 import { savedGui } from './saved-gui';
 
@@ -35,22 +43,29 @@ renderer.toneMappingExposure = settings.exposure;
 renderer.setPixelRatio(state.scene.pixelRatio);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 500);
+const follow = new FollowCamera(1);
+const camera = follow.camera;
 const world = createWorld(scene);
 const treadmill = new Treadmill(scene, { x: 0, z: 0, belly: 0 }, world.floor, world.reflections, world.sun);
 await treadmill.set('ice-plain', 14697);
 
-// Dr. Green, standing ahead of the camera with her back to it.
-const green = new THREE.Group();
-let greenModel: AnimatedModel | null = null;
+// Dr. Green: the game's character, her capsule on the terrain's hills (as main.ts does it).
+const character = new Character();
+scene.add(character.root);
+character.position.set(0, treadmill.groundY(0, 0), 0);
+const radius = 0.28;
+const physics = await Physics.create({ radius, halfHeight: settings.zamboniHeight / 2 - radius }, character.position);
+physics.setGround(treadmill.groundMesh(2500));
+if (treadmill.nearRocks.length > 0) physics.addStaticConvex(treadmill.nearRocks);
+follow.groundAt = (x, z) => treadmill.groundY(x, z);
 try {
   const { models } = await loadModels();
-  greenModel = models.zamboni;
-  green.add(greenModel.object);
-  scene.add(green);
+  character.setModels(models);
 } catch (err) {
-  console.warn('[moons] Dr. Green not loaded:', err);
+  console.warn('[moons] Dr. Green not loaded (the capsule stays):', err);
 }
+const STEP = 1 / 60;
+const input = new Input(canvas, () => (gui._closed ? gui.open() : gui.close()), () => undefined);
 
 // The sky: the game's gradient with the moons mixed in, as the scene's background node.
 const moonSky = createMoonSky(state.sky, { big: state.big, tiny: state.tiny }, { horizon: settings.skyHorizon, middle: settings.skyMiddle, middleAt: settings.skyMiddleAt, top: settings.skyTop });
@@ -77,28 +92,25 @@ function applyState(): void {
 let dirty = true; // the baked discs are out of date
 let bakedIn = 0;
 
-// Looking round: yaw as the moons' azimuth, pitch as their elevation; the wheel zooms.
-const view = { yaw: 0, pitch: 8, zoom: 1, greenShown: true };
-const BASE_FOV = 60;
+// The camera: the game's orbit (on foot), or the sky view (first person at her eyes; V). Yaw and pitch are the
+// game's (the orbit camera sits opposite its look direction; first person looks along -(yaw, pitch)).
+const view = { skyView: false, zoom: 1, greenShown: true };
 const eye = new THREE.Vector3();
-function lookAt(id: MoonId | 'horizon'): void {
-  view.yaw = id === 'horizon' ? state.big.azimuth : state[id].azimuth;
-  view.pitch = id === 'horizon' ? 5 : state[id].elevation;
+/** Looks toward this azimuth and elevation (the moons' degrees), from the sky view. */
+function look(azimuth: number, elevation: number, zoom = view.zoom): void {
+  view.skyView = true;
+  view.zoom = zoom;
+  follow.yaw = THREE.MathUtils.degToRad(azimuth + 180);
+  follow.pitch = -THREE.MathUtils.degToRad(elevation);
 }
-lookAt('big');
-let dragging = false;
-canvas.addEventListener('pointerdown', (e) => {
-  dragging = true;
-  canvas.setPointerCapture(e.pointerId);
-});
-canvas.addEventListener('pointerup', () => (dragging = false));
-canvas.addEventListener('pointermove', (e) => {
-  if (!dragging) return;
-  const k = (0.2 * BASE_FOV) / 60 / view.zoom;
-  view.yaw -= e.movementX * k;
-  view.pitch = THREE.MathUtils.clamp(view.pitch + e.movementY * k, -30, 89);
+function lookAt(id: MoonId | 'horizon'): void {
+  look(id === 'horizon' ? state.big.azimuth : state[id].azimuth, id === 'horizon' ? 3 : state[id].elevation);
+}
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'KeyV' && !e.repeat && !(e.target instanceof HTMLInputElement)) view.skyView = !view.skyView;
 });
 canvas.addEventListener('wheel', (e) => {
+  if (!view.skyView) return;
   e.preventDefault();
   view.zoom = THREE.MathUtils.clamp(view.zoom * Math.exp(-e.deltaY * 0.0015), 1, 10);
 }, { passive: false });
@@ -112,28 +124,26 @@ window.addEventListener('resize', resize);
 resize();
 
 // The panel.
-const gui = new GUI({ title: 'Moons' });
+// Wide: each control also carries the *save* and ↺ buttons, and some names are long.
+const gui = new GUI({ title: 'Moons', width: Math.min(380, window.innerWidth * 0.4) });
+gui.domElement.style.setProperty('--name-width', '38%');
+const narrow = document.createElement('style');
+narrow.textContent = '.lil-gui .controller.number input { width: 46px; flex: none; }';
+document.head.appendChild(narrow);
+gui.domElement.style.setProperty('--widget-height', '22px');
 const saved = savedGui(defaults as never, applyState);
-const viewF = gui.addFolder('View');
-viewF.add(view, 'yaw', -360, 360, 0.1).listen();
-viewF.add(view, 'pitch', -30, 89, 0.1).listen();
-viewF.add(view, 'zoom', 1, 10, 0.01).listen();
-viewF.add(view, 'greenShown').name('Dr. Green');
-viewF.add({ go: () => lookAt('big') }, 'go').name('look at Big Moon');
-viewF.add({ go: () => lookAt('tiny') }, 'go').name('look at Tiny Moon');
-viewF.add({ go: () => lookAt('horizon') }, 'go').name('look at the horizon');
 const sceneF = gui.addFolder('Scene');
 saved.add(sceneF, state.scene, ['scene', 'sunElevation'], 2, 80, 0.1).name('sun elevation');
 saved.add(sceneF, state.scene, ['scene', 'sunAzimuth'], -180, 180, 0.1).name('sun azimuth');
 saved.add(sceneF, state.scene, ['scene', 'haze']).name('fog (haze)');
 saved.add(sceneF, state.scene, ['scene', 'pixelRatio'], 0.5, 2, 0.5).name('pixel ratio');
 const skyF = gui.addFolder('Sky: the wash-out');
-saved.add(skyF, state.sky, ['sky', 'washMode'], 0, 2, 1).name('0 none · 1 air-mass · 2 full fog');
+saved.add(skyF, state.sky, ['sky', 'washMode'], 0, 2, 1).name('wash-out mode').domElement.title = '0 none · 1 air-mass wash-out · 2 the scene’s full fog';
 saved.add(skyF, state.sky, ['sky', 'tau'], 0, 3, 0.005).name('moon haze (τ)');
 saved.add(skyF, state.sky, ['sky', 'cap'], 0, 1, 0.01).name('cap');
-saved.add(skyF, state.sky, ['sky', 'layerTop'], 0, 90, 0.5).name('layer top (°, 0 off)');
+saved.add(skyF, state.sky, ['sky', 'layerTop'], 0, 90, 0.5).name('layer top (°)').domElement.title = '0: off';
 const bakeF = gui.addFolder('Disc');
-saved.add(bakeF, state.sky, ['sky', 'live']).name('live shading (tuning)');
+saved.add(bakeF, state.sky, ['sky', 'live']).name('live shading');
 saved.add(bakeF, state.sky, ['sky', 'nearest']).name('nearest-neighbour');
 saved.add(bakeF, state.sky, ['sky', 'bakeSize'], 256, 2048, 256).name('bake size');
 for (const id of ['big', 'tiny'] as const) {
@@ -147,8 +157,8 @@ for (const id of ['big', 'tiny'] as const) {
   n2('azimuth', -180, 180, 0.1);
   n2('elevation', -5, 89, 0.1);
   const ph = f.addFolder('Phase');
-  saved.add(ph, p as never, [id, 'phaseAuto']).name('auto (from the sun)');
-  saved.add(ph, p as never, [id, 'phase'], 0, 180, 0.5).name('manual angle (0 full · 180 new)');
+  saved.add(ph, p as never, [id, 'phaseAuto']).name('auto phase');
+  saved.add(ph, p as never, [id, 'phase'], 0, 180, 0.5).name('manual angle').domElement.title = '0 full · 180 new';
   const surf = f.addFolder('Surface');
   for (const [key, min, max, step] of [['seed', 0, 100, 1], ['scale', 0.2, 12, 0.01], ['detail', 0, 12, 0.1], ['roughness', 0, 1, 0.001], ['lacunarity', 1, 4, 0.01], ['warp', 0, 1.5, 0.001], ['warpScale', 0, 6, 0.01], ['bandStretch', 0.2, 12, 0.01], ['bandAmount', 0, 1, 0.001], ['spin', -180, 180, 0.5]] as const)
     saved.add(surf, p as never, [id, key], min, max, step).name(key);
@@ -207,8 +217,9 @@ const compiling = performance.now();
 await renderer.compileAsync(scene, camera);
 measured.compileMs = Math.round(performance.now() - compiling);
 
-(window as unknown as { __moons: unknown }).__moons = { state, defaults, view, lookAt, measure, measured, moonSky, renderer, camera, treadmill, scene, green, applyState, bake: () => (dirty = true), setLive: (v: boolean) => { state.sky.live = v; applyState(); } };
+(window as unknown as { __moons: unknown }).__moons = { state, defaults, view, lookAt, measure, measured, moonSky, renderer, camera, treadmill, scene, character, follow, input, physics, look, applyState, bake: () => (dirty = true), setLive: (v: boolean) => { state.sky.live = v; applyState(); } };
 
+let accumulator = 0;
 let last = performance.now();
 let count = 0;
 let since = last;
@@ -220,22 +231,25 @@ renderer.setAnimationLoop((now: number) => {
     void moonSky.bake(renderer).then((ms) => (measured.bakeMs = Math.round(ms * 10) / 10));
     bakedIn++;
   }
-  // The camera at the same spot; Dr. Green 3.5 m ahead on the ground, her back to it.
-  const yaw = THREE.MathUtils.degToRad(view.yaw);
-  const pitch = THREE.MathUtils.degToRad(view.pitch);
-  const ahead = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
-  eye.set(0, treadmill.groundY(0, 0) + 1.7, 0);
-  camera.position.copy(eye);
-  camera.lookAt(eye.x + Math.cos(pitch) * ahead.x, eye.y + Math.sin(pitch), eye.z + Math.cos(pitch) * ahead.z);
-  camera.fov = BASE_FOV / view.zoom;
+  // The game's loop: input, the fixed steps, her drawn between them, the camera.
+  input.poll();
+  accumulator += dt;
+  let steps = 0;
+  while (accumulator >= STEP && steps < 5) {
+    character.update(STEP, input, follow.yaw, follow.pitch, physics, false);
+    accumulator -= STEP;
+    steps++;
+  }
+  if (steps === 5) accumulator = 0;
+  character.render(accumulator / STEP);
+  character.animate(dt);
+  if (view.skyView) {
+    eye.copy(character.root.position).y += settings.zamboniHeight * 0.9;
+    follow.firstPerson(dt, input, eye, follow.baseFov / view.zoom);
+  } else follow.update(dt, input, character.root.position, false);
+  character.root.visible = view.greenShown && !view.skyView;
   camera.updateProjectionMatrix();
-  green.visible = view.greenShown;
-  const gx = ahead.x * 3.5;
-  const gz = ahead.z * 3.5;
-  green.position.set(gx, treadmill.groundY(gx, gz), gz);
-  green.rotation.y = yaw + Math.PI; // the model's front is toward +z: her back to the camera
-  greenModel?.update(dt, 0, true, 1.2, 4);
-  updateWorld(world, scene, green.position, 0, 260, settings.shadowRangeLanded);
+  updateWorld(world, scene, character.root.position, 0, 260, settings.shadowRangeLanded);
   treadmill.update(dt, camera);
   renderer.render(scene, camera);
   if (sampler) {
@@ -249,7 +263,7 @@ renderer.setAnimationLoop((now: number) => {
   if (now - since > 500) {
     const backend = (renderer.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend ? 'WebGPU' : 'WebGL2';
     const gpu = renderer.info.render.timestamp;
-    info.textContent = `${((count * 1000) / (now - since)).toFixed(0)} fps · ${backend} · ${gpu ? gpu.toFixed(2) + ' ms GPU' : 'no GPU timer'}\ncompile ${measured.compileMs} ms · bake ${measured.bakeMs} ms (${state.sky.bakeSize}², ${bakedIn}×)${state.sky.live ? ' · LIVE' : ''}`;
+    info.textContent = `${((count * 1000) / (now - since)).toFixed(0)} fps · ${backend} · ${gpu ? gpu.toFixed(2) + ' ms GPU' : 'no GPU timer'}\ncompile ${measured.compileMs} ms · bake ${measured.bakeMs} ms (${state.sky.bakeSize}², ${bakedIn}×)${state.sky.live ? ' · LIVE' : ''}\nWASD walk · C jump · click: mouse look · V: sky view (wheel zooms)${view.skyView ? ` · ${view.zoom.toFixed(1)}×` : ''}`;
     count = 0;
     since = now;
   }

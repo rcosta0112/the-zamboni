@@ -16,7 +16,7 @@
   },
   "big": {
     "on": true,
-    "size": 45,
+    "size": 90,
     "azimuth": 40,
     "elevation": 32,
     "phaseAuto": true,
@@ -49,7 +49,7 @@
   },
   "tiny": {
     "on": true,
-    "size": 3.5,
+    "size": 2,
     "azimuth": 75,
     "elevation": 24,
     "phaseAuto": true,

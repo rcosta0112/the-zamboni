@@ -1,9 +1,7 @@
 // Green in view; wash-out off; live vs baked; a low moon; the cost of the moons.
-m.view.zoom = 1;
-m.view.yaw = 40; m.view.pitch = -8;
+m.view.skyView = false; m.follow.yaw = 0; m.follow.pitch = 0.05;
 await wait(600);
 await shot('moons-3-green');
-m.view.pitch = 12;
 m.state.sky.washMode = 0; m.applyState();
 m.lookAt('big');
 await wait(600);
@@ -13,7 +11,7 @@ await wait(800);
 await shot('moons-5-nowash-live');
 m.setLive(false);
 m.state.sky.washMode = 1; m.state.big.elevation = 6; m.state.big.azimuth = 40; m.applyState();
-m.view.yaw = 40; m.view.pitch = 10;
+m.look(40, 10);
 await wait(800);
 await shot('moons-6-low-washout');
 const low = m.measured;
