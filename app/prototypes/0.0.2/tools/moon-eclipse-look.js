@@ -1,0 +1,21 @@
+// The owner's view (Copy view): feet, yaw, pitch, at the eclipse; then with the terrain, the ship hidden.
+const THREE = w.__THREE;
+const c = w.__character;
+window.dispatchEvent(new MouseEvent('mousedown', { button: 0 })); await wait(80); window.dispatchEvent(new MouseEvent('mouseup', { button: 0 }));
+await wait(1500);
+const feet = new THREE.Vector3(27.762, -0.597, -30.544);
+w.__physics.teleport(feet);
+c.position.copy(feet);
+await wait(1500);
+w.__world.setMoons({ time: { day: 15, hour: 16 } });
+w.__view.yaw = 3.285;
+w.__view.pitch = -0.448;
+await wait(1200);
+await shot('view-full');
+const t = w.__treadmill();
+const was = t.group.visible;
+t.group.visible = false;
+await wait(600);
+await shot('view-no-terrain');
+t.group.visible = was;
+return { feet: c.position.toArray().map((x) => +x.toFixed(1)), groupWas: was };

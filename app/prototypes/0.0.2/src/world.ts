@@ -16,6 +16,7 @@ import { createMoonSky, type MoonId, type MoonPreset, type MoonSky, type SceneSk
 /** The moons' look: the defaults the test page saves (moons.json); a scene's `sky` block sets what differs (its places). */
 const MOON_DEFAULTS = moonsFile as unknown as { sky: SkyPreset; big: MoonPreset; tiny: MoonPreset };
 const sunVector = new THREE.Vector3();
+const duskFog = new THREE.Color();
 
 const FLOOR_SIZE = 400;
 
@@ -26,12 +27,30 @@ let builtFrom = skyKey();
 /** Blender sun colour (linear). */
 const SUN_COLOR = new THREE.Color().setRGB(0.993, 1.0, 0.377, THREE.LinearSRGBColorSpace);
 
+/** Big's reflected light: a cold blue-white (linear). */
+const BIG_LIGHT_COLOR = new THREE.Color().setRGB(0.55, 0.68, 1.0, THREE.LinearSRGBColorSpace);
+/** Night and eclipse (plan moon-orbits.md pass 3): the share of the sun's light kept in an eclipse, of the ambient and of the sky at night. */
+const ECLIPSE_SUN_SHARE = 0.1;
+const NIGHT_AMBIENT = 0.12;
+const NIGHT_SKY = 0.035;
+/** Big's light at its strongest (full, high), as a share of the sun's intensity. */
+const BIG_LIGHT_SHARE = 0.05;
+/** Big's angular radius (degrees): inside it from the sun, the sun is covered. */
+const BIG_RADIUS = 45;
+
+/** What night and eclipse leave of the outside's own sky light (terrain.ts): 1 by day. Set each frame by `updateWorld`. */
+export const nightLight = { sky: 1 };
+
 const SNOW = 0xf3f7f9;
 
 const gridOpacity = uniform(settings.showGrid ? 0.35 : 0);
 
 export interface World {
   sun: THREE.DirectionalLight;
+  /** Big's reflected light at night: dim, no shadow, from Big's place (intensity 0 by day). */
+  bigLight: THREE.DirectionalLight;
+  /** What the scene's clock says about the light (null: no clock, plain day): set by `setMoons`, used by `updateWorld`. */
+  light: { sunElevation: number; elongation: number; bigElevation: number; bigAzimuth: number; bigLit: number } | null;
   ambient: THREE.HemisphereLight;
   /** The sky's background node: the gradient with the moons in it (moons/moon.ts). */
   moons: MoonSky;
@@ -59,9 +78,11 @@ export function createWorld(scene: THREE.Scene): World {
   // The sun's places in settings before any scene's clock moved them (a scene without a time puts them back).
   const sunBefore = { e: settings.sunElevationDeg, a: settings.sunAzimuthDeg, fe: settings.flightSunElevationDeg, fa: settings.flightSunAzimuthDeg };
   const setMoons = (sky: SceneSky | null): void => {
-    // The sun follows the story clock (plan moon-orbits.md). Night isn't built yet (pass 3): never below 3°.
-    const sun = sky?.time ? skyAt(sky.time).sun : null;
-    settings.sunElevationDeg = settings.flightSunElevationDeg = sun ? Math.max(sun.elevation, 3) : sunBefore.e;
+    // The sun follows the story clock (plan moon-orbits.md); below the horizon its light fades out (`updateWorld`).
+    const state = sky?.time ? skyAt(sky.time) : null;
+    const sun = state ? state.sun : null;
+    world.light = state ? { sunElevation: state.sun.elevation, elongation: state.big.elongation, bigElevation: state.big.elevation, bigAzimuth: state.big.azimuth, bigLit: state.big.lit } : null;
+    settings.sunElevationDeg = settings.flightSunElevationDeg = sun ? sun.elevation : sunBefore.e;
     settings.sunAzimuthDeg = settings.flightSunAzimuthDeg = sun ? sun.azimuth : sunBefore.a;
     if (!sun) {
       settings.flightSunElevationDeg = sunBefore.fe;
@@ -108,7 +129,10 @@ export function createWorld(scene: THREE.Scene): World {
   floor.receiveShadow = true;
   scene.add(floor);
 
-  return { sun, ambient, moons, setMoons, reflections, floor };
+  const bigLight = new THREE.DirectionalLight(BIG_LIGHT_COLOR, 0);
+  scene.add(bigLight, bigLight.target);
+  const world: World = { sun, bigLight, light: null, ambient, moons, setMoons, reflections, floor };
+  return world;
 }
 
 /**
@@ -153,7 +177,28 @@ export function updateWorld(world: World, scene: THREE.Scene, target: THREE.Vect
     target.z + Math.cos(el) * Math.cos(az) * dist,
   );
   world.sun.target.position.copy(target);
-  world.sun.intensity = settings.sunIntensity;
+  // Day, twilight, night and eclipse from the scene's clock: the sun's light fades over its last degrees above the
+  // horizon (no scene today is that low), an eclipse keeps a tenth of it; Big's light, the ambient and the sky follow.
+  const L = world.light;
+  const day = L ? THREE.MathUtils.smoothstep(L.sunElevation, -3, 8) : 1;
+  const eclipse = L ? 1 - THREE.MathUtils.smoothstep(L.elongation, BIG_RADIUS - 6, BIG_RADIUS + 2) : 0; // 1: Big covers the sun
+  const sunShare = day * (1 - eclipse * (1 - ECLIPSE_SUN_SHARE));
+  const night = 1 - day;
+  world.sun.intensity = settings.sunIntensity * sunShare;
+  nightLight.sky = THREE.MathUtils.lerp(NIGHT_AMBIENT, 1, day) * (1 - eclipse * 0.7);
+  if (L) {
+    const bel = THREE.MathUtils.degToRad(L.bigElevation);
+    const baz = THREE.MathUtils.degToRad(L.bigAzimuth);
+    world.bigLight.position.set(target.x + Math.cos(bel) * Math.sin(baz) * 30, target.y + Math.sin(bel) * 30, target.z + Math.cos(bel) * Math.cos(baz) * 30);
+    world.bigLight.target.position.copy(target);
+    world.bigLight.intensity = settings.sunIntensity * BIG_LIGHT_SHARE * L.bigLit * night * THREE.MathUtils.smoothstep(L.bigElevation, -4, 6);
+  } else world.bigLight.intensity = 0;
+  const dimmed = THREE.MathUtils.lerp(NIGHT_SKY, 1, day) * (1 - eclipse * 0.85);
+  const moons = world.moons.night;
+  moons.dim = dimmed;
+  moons.stars = Math.max(night, eclipse * 0.6);
+  moons.dusk = L ? Math.max(eclipse, 1 - Math.abs(THREE.MathUtils.smoothstep(L.sunElevation, -8, 6) * 2 - 1)) : 0;
+  moons.corona = eclipse;
   // The shadow map: its size, and the square around her that it covers: sharp indoors, wider
   // outdoors so the ship's shadow is seen from further away. One texel is 2 Ã— range / size (1.2 cm at
   // 4096 and 25 m): the size of the steps on a shadow's edge.
@@ -170,8 +215,8 @@ export function updateWorld(world: World, scene: THREE.Scene, target: THREE.Vect
     shadow.camera.bottom = -r;
     shadow.camera.updateProjectionMatrix();
   }
-  world.ambient.intensity = Math.PI * settings.worldStrength * THREE.MathUtils.lerp(1, settings.worldIndoors, insideAmount);
-  scene.backgroundIntensity = settings.skyStrength;
+  world.ambient.intensity = Math.PI * settings.worldStrength * THREE.MathUtils.lerp(1, settings.worldIndoors, insideAmount) * THREE.MathUtils.lerp(NIGHT_AMBIENT, 1, day) * (1 - eclipse * 0.7);
+  scene.backgroundIntensity = settings.skyStrength; // the gradient is dimmed in its own shader (`night`), so the moons and stars stay bright
   // The moons: lit by this sun (their phase), their wash-out following the scene's haze.
   world.moons.sky.washMode = settings.haze ? MOON_DEFAULTS.sky.washMode : 0;
   world.moons.apply(sunVector.set(Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)));
@@ -180,7 +225,8 @@ export function updateWorld(world: World, scene: THREE.Scene, target: THREE.Vect
   const f = scene.fog as THREE.Fog;
   f.near = settings.haze ? settings.hazeNear : 1e6;
   f.far = settings.haze ? settings.hazeFar : 1e6 + 1;
-  f.color.set(settings.hazeColor).multiplyScalar(settings.skyStrength); // as bright as the sky behind it
+  f.color.set(settings.hazeColor).multiplyScalar(settings.skyStrength * dimmed);
+  f.color.lerp(duskFog.set(1, 0.36, 0.1).multiplyScalar(0.55 * dimmed), moons.dusk * 0.6); // the horizon's dusk, in the haze too // as bright as the sky behind it
   gridOpacity.value = settings.showGrid ? 0.35 : 0;
 
   // The panel's sky changed: the gradient again, in the background, the reflections and the ambient light.

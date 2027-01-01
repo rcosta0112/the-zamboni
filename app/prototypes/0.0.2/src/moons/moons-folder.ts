@@ -5,7 +5,7 @@
 
 import type GUI from 'three/addons/libs/lil-gui.module.min.js';
 import type { MoonId, MoonSky, SceneSky } from './moon';
-import { skyAt, T_0200 } from './orbit';
+import { DAY_H, nextEclipse, skyAt, T_0200 } from './orbit';
 import moonsFile from './moons.json';
 
 const NATURAL = moonsFile as unknown as Record<MoonId, { azimuth: number; elevation: number }>;
@@ -20,7 +20,10 @@ export function moonsFolder(gui: GUI, moons: MoonSky, scene: () => string | null
   let messageScene: string | null = null;
   const status = {
     get scene() {
-      if (ready) follow(); // runs every frame (.listen()): the clock follows the scene
+      if (ready) {
+        follow(); // runs every frame (.listen()): the clock follows the scene
+        tick();
+      }
       return scene() === messageScene && message ? message : (scene() ?? '');
     },
     set scene(_v: string) {},
@@ -49,9 +52,43 @@ export function moonsFolder(gui: GUI, moons: MoonSky, scene: () => string | null
     dayCtl.updateDisplay();
     if (t) place();
   };
-  const dayCtl = folder.add(clock, 'day', 1, 6, 1).name('day (1 = 0200)').onChange(place);
+  // Play: the clock runs by itself, `speed` story hours per real second (the sun and the moons move, the light follows).
+  const play = { on: false, speed: 2 };
+  let last = performance.now();
+  const tick = () => {
+    const now = performance.now();
+    const dt = Math.min((now - last) / 1000, 0.1);
+    last = now;
+    if (!play.on) return;
+    clock.hour += play.speed * dt;
+    while (clock.hour >= DAY_H) {
+      clock.hour -= DAY_H;
+      clock.day += 1;
+    }
+    hourCtl.updateDisplay();
+    dayCtl.updateDisplay();
+    place();
+  };
+  const dayCtl = folder.add(clock, 'day', 1, 120, 1).name('day (1 = 0200)').onChange(place);
   const hourCtl = folder.add(clock, 'hour', 0, 32, 0.1).name('hour (32 h day, noon 16)').onChange(place);
   folder.add(bigLit, 'value').name('Big / Tiny').disable().listen();
+  const playCtl = folder.add(play, 'on').name('▶ play the clock').onChange(() => (last = performance.now()));
+  folder.add(play, 'speed', 0.1, 40, 0.1).name('play speed (story h / s)');
+  const eclipse = () => {
+    // The next eclipse with the sun high (Big covers it): one in about 4 months' conjunctions is seen in daylight.
+    const h = nextEclipse(clock.day * DAY_H - DAY_H + clock.hour + 0.5);
+    if (h === null) return say('no eclipse in sight');
+    play.on = false;
+    playCtl.updateDisplay();
+    const t = skyAt(h);
+    clock.day = Math.floor(h / DAY_H) + 1;
+    clock.hour = Math.round((h - (clock.day - 1) * DAY_H) * 10) / 10;
+    dayCtl.updateDisplay();
+    hourCtl.updateDisplay();
+    place();
+    say(`eclipse: day ${clock.day}, ${clock.hour.toFixed(1)} h (sun ${t.sun.elevation.toFixed(0)}°)`);
+  };
+  folder.add({ eclipse }, 'eclipse').name('Show an eclipse');
   ready = true;
   // The sliders follow the scene: `.listen()` re-reads the moons' values each frame.
   for (const id of IDS) {

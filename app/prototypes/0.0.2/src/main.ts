@@ -480,7 +480,7 @@ async function start(): Promise<void> {
       // The scenery round the ship's centre, under its belly (the hull's bottom).
       const shipBox = new THREE.Box3().setFromObject(s.object);
       const shipCentre = { x: (shipBox.min.x + shipBox.max.x) / 2, z: (shipBox.min.z + shipBox.max.z) / 2 };
-      treadmill = new Treadmill(scene, { ...shipCentre, belly: s.interior.min.y }, world.floor, world.reflections, world.sun);
+      treadmill = new Treadmill(scene, { ...shipCentre, belly: s.interior.min.y }, world.floor, world.reflections, world.sun, world.bigLight);
       const lit = treadmill;
       landmarks = new Landmarks(scene, physics, (m) => lit.lightOutside(m, false), lit.landmarkLight);
       // Landed on the terrain (the landed scene): her ground is its hills, not the flat snow's.

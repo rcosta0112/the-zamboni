@@ -38,7 +38,7 @@ import { Fn, cameraViewMatrix, length, clamp, float, floor, lights, mix, mod, no
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { settings } from './settings';
-import { sunDegrees } from './world';
+import { nightLight, sunDegrees } from './world';
 
 interface ScatterData {
   /** The terrain file's meshes (each a shape), or a placeholder made here: `boulder`, `peak` (a mountain), `cloud`. */
@@ -231,13 +231,15 @@ export class Treadmill {
     private readonly reflections: THREE.Texture,
     /** The game's sun. */
     sun: THREE.DirectionalLight,
+    /** Big's light at night (world.ts). */
+    bigLight: THREE.DirectionalLight,
   ) {
     this.outsideSky.position.set(0, 1, 0); // light from above: its own colour; from below: the other
     this.outsideSky.updateMatrixWorld();
     // Kept out of the scene as the sky is: in it, every material lit by the scene's lights (the whole
     // interior, built at load without it) got it too and rebuilt. Its place: LightShaft.
     this.landmarkLight.castShadow = false;
-    this.outsideLights = lights([sun, this.outsideSky, this.landmarkLight]);
+    this.outsideLights = lights([sun, this.outsideSky, this.landmarkLight, bigLight]);
     // Its size and material: the terrain's (set).
     this.ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2));
     this.ground.receiveShadow = true;
@@ -522,11 +524,11 @@ export class Treadmill {
 
   /** The panel's *Flight: outside light*: the outside's sky, the sun's tint and strength there, the reflections. */
   private tuneOutside(): void {
-    this.outsideSky.intensity = Math.PI * settings.outsideSkyStrength; // π: Blender's world radiance as irradiance (world.ts)
+    this.outsideSky.intensity = Math.PI * settings.outsideSkyStrength * nightLight.sky; // π: Blender's world radiance as irradiance (world.ts)
     this.outsideSky.color.set(settings.outsideSkyColor);
     this.outsideSky.groundColor.set(settings.outsideBelowColor);
     this.sunTint.value.copy(this.tint.set(settings.outsideSunTint)).multiplyScalar(settings.outsideSunStrength);
-    this.reflect.value = settings.outsideReflections / Math.max(settings.metalReflections, 1e-3);
+    this.reflect.value = settings.outsideReflections / Math.max(settings.metalReflections, 1e-3) * nightLight.sky;
   }
 
   /** The tuning panel's values on the ground's materials, when they change. */

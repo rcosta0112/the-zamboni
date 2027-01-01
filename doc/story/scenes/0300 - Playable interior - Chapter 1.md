@@ -1,3 +1,5 @@
+> **[Agent note]** Scene time (moons, sun): day 1, 10:12. Set in `public/scenes/chapter-1.json` (`sky.time`); the owner re-times it there or in the Tuning panel's Moons folder.
+
 ## Chapter 1
 
 *The player starts the scene on the copilot's chair.*

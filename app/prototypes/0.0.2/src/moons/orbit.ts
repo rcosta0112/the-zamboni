@@ -104,3 +104,18 @@ export function skyAt(time: StoryTime | number): SkyState {
   };
 }
 export { wrap as wrapDegrees };
+
+/**
+ * The next conjunction of Big and the sun after `from` (hours since day 1, hour 0): the sun at least `minSun` degrees up,
+ * so the eclipse is seen (about one in four falls at night or at the horizon). Big covers the sun within its radius (45°).
+ * Null if none in 60 days.
+ */
+export function nextEclipse(from: number, minSun = 15): number | null {
+  for (let h = from; h < from + 60 * DAY_H; h += 0.1) {
+    if (skyAt(h).big.elongation > 1 || skyAt(h).sun.elevation < minSun) continue;
+    let best = h;
+    for (let x = h - 0.4; x <= h + 0.4; x += 0.02) if (skyAt(x).big.elongation < skyAt(best).big.elongation) best = x;
+    return best;
+  }
+  return null;
+}

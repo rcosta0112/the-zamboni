@@ -61,3 +61,16 @@ Scenes between 0050 and 0700 will be added and their times changed, so nothing i
 
 - moons.md: "fixed by default, no orbit" is replaced by this plan.
 - The scenes' suns are hand-set (landed 20°, -52°; flight 13.4°, -142.9°, on a circle tilted 24°, not 52°). Their lighting **will change** once the sun follows the ecliptic; the override keeps a composed shot as it is.
+
+## Pass 3 plan: night and eclipse look (agent, 2027-01-01; owner approved, **built 2027-01-01, not tried by eye**)
+
+> **[Agent note]** As built: `world.ts` (`updateWorld`: day = smoothstep of the sun's elevation −3°…8°; eclipse = Big within 45° of the sun, a tenth of the sun kept; Big's light = a shadowless directional light, 5% of the sun × Big's lit share × night; ambient to 12% at night; `nightLight.sky` dims the outside's own sky light and reflections in `terrain.ts`, which also lights with Big's light), `moons/moon.ts` (`night`: gradient dimmed, dusk band, stars, corona round Big), `moons-folder.ts` (*▶ play the clock* with a speed, *Show an eclipse*: `nextEclipse` in `orbit.ts`, the next conjunction with the sun ≥15° up; the first is day 15, noon; day slider to 120). Probes: `tools/moon-night-probe.js`, `tools/eclipse-probe.mjs`. Not done: the flight's ground shader keeps its own sun share (night there is the sky and ambient only); the corona not seen by eye; the interior's own lights aren't dimmed.
+
+Owner, 2027-01-01: pass 2 approved, all scenes' lighting stays as it is. So pass 3 must **not change** the lighting of any scene whose sun is up (0200–0700 today: 10:12 and 21:42); it only adds what happens where the sun is **below the horizon** or **behind Big**.
+
+1. **Sun floor out** (`world.ts setMoons`, the `Math.max(…, 3)`): the sun's elevation follows the clock. Below 0° its light fades to 0 over the last ~6° (twilight) and its shadow is off; no scene today is affected.
+2. **Night light:** the sun's place is taken over by **Big's reflected light**: a dim directional light from Big's place, its strength = Big's lit share × a tuned maximum (`settings.bigLight*`, in the Moons folder); ambient and the sky gradient dim with the sun's height (twilight colours at the horizon, the stars from the planet shot's sky layer fading in). The ice keeps its blue.
+3. **Eclipse:** while Big covers the sun, the sun's light dims to a tuned share (about 10%), the sky goes to a dusk orange/violet at the horizon, and the disc's rim glows (a ring on Big's edge, `moon.ts`).
+4. **Check:** `tools/moon-night-probe.js` (scrub the clock: sun light 0 at night, Big's light on, the eclipse's dip; screenshots at noon, dusk, night, eclipse); the Moons folder's day/hour sliders show all of it live. No scene JSON changes.
+
+**Needs the owner:** (a) does the flight's own sun (`terrain.ts`, the outside's light) follow the same night rule? *agent's view: yes.* (b) Stars: wanted at night? *agent: yes, the planet shot's.* (c) Go-ahead to build.

@@ -46,7 +46,7 @@ const scene = new THREE.Scene();
 const follow = new FollowCamera(1);
 const camera = follow.camera;
 const world = createWorld(scene);
-const treadmill = new Treadmill(scene, { x: 0, z: 0, belly: 0 }, world.floor, world.reflections, world.sun);
+const treadmill = new Treadmill(scene, { x: 0, z: 0, belly: 0 }, world.floor, world.reflections, world.sun, world.bigLight);
 await treadmill.set('ice-plain', 14697);
 
 // Dr. Green: the game's character, her capsule on the terrain's hills (as main.ts does it).

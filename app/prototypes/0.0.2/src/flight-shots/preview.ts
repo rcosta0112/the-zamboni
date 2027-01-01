@@ -91,7 +91,7 @@ export class ShotPreview {
     });
     onStep('the scenery');
     const box = new THREE.Box3().setFromObject(ship.object);
-    const treadmill = new Treadmill(scene, { x: (box.min.x + box.max.x) / 2, z: (box.min.z + box.max.z) / 2, belly: ship.interior.min.y }, world.floor, world.reflections, world.sun);
+    const treadmill = new Treadmill(scene, { x: (box.min.x + box.max.x) / 2, z: (box.min.z + box.max.z) / 2, belly: ship.interior.min.y }, world.floor, world.reflections, world.sun, world.bigLight);
     await treadmill.set(terrain);
     const exterior = new ExteriorLook(ship, (m, reflects) => treadmill.lightOutside(m, reflects));
     exterior.set(true); // the camera is always outside here

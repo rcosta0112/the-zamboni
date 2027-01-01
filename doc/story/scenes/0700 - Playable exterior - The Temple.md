@@ -1,3 +1,5 @@
+> **[Agent note]** Scene time (moons, sun): day 5, 21:42. Set in `public/scenes/landed.json` (`sky.time`); the owner re-times it there or in the Tuning panel's Moons folder.
+
 
 
 

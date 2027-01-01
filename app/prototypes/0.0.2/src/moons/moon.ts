@@ -16,14 +16,18 @@
 
 import * as THREE from 'three/webgpu';
 import {
+  acos,
+  asin,
   clamp,
   dot,
   exp,
   float,
   floor,
+  fract,
   Fn,
   fwidth,
   If,
+  length,
   max,
   min,
   mix,
@@ -32,6 +36,7 @@ import {
   positionLocal,
   pow,
   select,
+  sin,
   smoothstep,
   sqrt,
   step,
@@ -172,6 +177,8 @@ export interface MoonSky {
   readonly moons: Record<MoonId, MoonPreset>;
   /** The story clock's turn of each moon's surface (degrees), and whether Tiny is on Big's far side (hidden by it). Set by the scene's time. */
   readonly clock: { turn: Record<MoonId, number>; tinyBehind: boolean };
+  /** Night and eclipse (plan moon-orbits.md pass 3), set each frame from the sun's height: `dim` the gradient's brightness (1 day), `dusk` 0..1 the orange-violet at the horizon, `stars` 0..1, `corona` 0..1 the glow round Big's edge (an eclipse). */
+  readonly night: { dim: number; dusk: number; stars: number; corona: number };
   /** Pushes the presets' values into the uniforms; `sun`: the sun's direction (unit, world). */
   apply(sun: THREE.Vector3): void;
   /** Renders each moon's albedo into its disc texture (the baked path); returns the time it took (ms). */
@@ -196,6 +203,10 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
     live: uniform(sky.live ? 1 : 0),
     nearest: uniform(sky.nearest ? 1 : 0),
     bakeSize: uniform(sky.bakeSize),
+    dim: uniform(1),
+    dusk: uniform(0),
+    stars: uniform(0),
+    corona: uniform(0),
   };
   const uniforms: Record<MoonId, MoonU> = { big: moonUniforms(moons.big), tiny: moonUniforms(moons.tiny) };
   const targets: Record<MoonId, THREE.RenderTarget | null> = { big: null, tiny: null };
@@ -213,11 +224,22 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
     const y = dot(d, u.u).div(u.sinR);
     const len = sqrt(x.mul(x).add(y.mul(y)));
     const pixel = max(fwidth(len), 1e-4);
-    const cover = clamp(float(1).sub(len).div(max(pixel, u.limb)), 0, 1).mul(step(0, dot(d, u.m))).mul(u.on);
+    const cover = clamp(float(1).sub(len).div(max(pixel, id === 'big' ? u.limb.add(su.corona.mul(0.03)) : u.limb)), 0, 1).mul(step(0, dot(d, u.m))).mul(u.on);
     // The surface's own day: the lookup turned about the disc's centre (the same as `spin`, and it works on the baked disc).
     const tx = x.mul(u.turn.x).sub(y.mul(u.turn.y));
     const ty = x.mul(u.turn.y).add(y.mul(u.turn.x));
     const out = below.toVar();
+    if (id === 'big') {
+      // An eclipse: the sun's light leaking round Big's edge (a glow just outside the disc, warm, falling off fast).
+      // Its distance from the edge in angle (the disc's own `len` is a flat projection: far from Big it grows without limit, and
+      // the glow cut off at the hemisphere was a hard straight line across the sky).
+      const radius = asin(u.sinR);
+      const outside = max(acos(clamp(dot(d, u.m), -1, 1)).sub(radius), 0).div(radius);
+      // Wide and soft (a thin bright core, a long tail). It is laid under the disc too (full strength at the edge, where the
+      // disc's feathered edge blends over it): the mix below starts from `out`, so no dark gap opens between glow and disc.
+      const glow = exp(outside.mul(-14)).mul(0.5).add(exp(outside.mul(-3.5)).mul(0.5)).mul(su.corona);
+      out.assign(below.add(vec3(1.0, 0.62, 0.3).mul(glow).mul(0.6)));
+    }
     If(cover.greaterThan(0), () => {
       const albedo = vec3(0).toVar();
       If(su.live.greaterThan(0.5), () => {
@@ -230,11 +252,21 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
       });
       const z = sqrt(max(float(1).sub(len.mul(len)), 0));
       const n = vec3(x, y, z);
-      const lit = smoothstep(u.terminator.negate(), u.terminator, dot(n, u.light));
+      // With the sun dead behind Big the terminator's soft band still catches the limb (n · light → 0 there): a bright thin
+      // crescent of the far side's light. An eclipse puts it out.
+      const lit = smoothstep(u.terminator.negate(), u.terminator, dot(n, u.light)).mul(id === 'big' ? float(1).sub(su.corona) : float(1));
       const light = mix(u.floor, float(1), lit);
       const rim = pow(float(1).sub(z), u.rimPower).mul(u.rim).mul(mix(float(0.35), float(1), lit));
-      const moon = albedo.mul(light).mul(u.brightness).add(u.rimColour.mul(rim));
-      out.assign(mix(below, mix(moon, washTo, wash), cover));
+      // In an eclipse the thin blue rim (a hard bright line against the dark disc) gives way to the corona's warm light
+      // wrapping a little way onto the disc, so the edge is a gradient, not a line.
+      const eclipseRim = id === 'big' ? su.corona : float(0);
+      const wrap = vec3(1.0, 0.62, 0.3).mul(pow(float(1).sub(z), 2.5)).mul(eclipseRim).mul(0.6);
+      const moon = albedo.mul(light).mul(u.brightness).add(u.rimColour.mul(rim).mul(float(1).sub(eclipseRim))).add(wrap);
+      // An eclipse: toward the limb the disc takes on the glow outside it (`out`, the glow at full strength there), so the edge
+      // is a gradient over the outer fifth of the radius, not a seam between the disc's haze and the corona.
+      const discColour = mix(moon, washTo, wash);
+      const seam = id === 'big' ? su.corona.mul(pow(float(1).sub(z), 2)) : float(0);
+      out.assign(mix(out, mix(discColour, out, seam), cover));
     });
     return out;
   };
@@ -242,12 +274,26 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
   const node = Fn(() => {
     const d = normalize(positionLocal);
     const dy = d.y;
-    const skyColour = ramp<V3>(clamp(dy, 0, 1), { at: g.at, value: g.colour }, 'ease');
+    const day = ramp<V3>(clamp(dy, 0, 1), { at: g.at, value: g.colour }, 'ease');
+    // Night and dusk: the gradient dimmed; a band of orange at the horizon turning violet higher up; the stars.
+    const duskBand = float(1).sub(smoothstep(0, 0.55, dy));
+    const duskColour = mix(vec3(1.0, 0.36, 0.1), vec3(0.32, 0.12, 0.42), smoothstep(0, 0.4, dy)).mul(0.55);
+    const dusked: V3 = mix(day, duskColour, su.dusk.mul(duskBand));
+    const q = d.mul(140);
+    const cell = floor(q);
+    const h = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)), dot(cell, vec3(113.5, 271.9, 124.6)))).mul(43758.5453));
+    const near = length(q.sub(cell).sub(h).add(0.0));
+    const size = max(fwidth(q.x).add(fwidth(q.y)).add(fwidth(q.z)).mul(0.5), 0.11);
+    const star = float(1).sub(smoothstep(0, size, near)).mul(step(0.55, fract(h.x.add(h.y).mul(7.3)))).mul(smoothstep(0, 0.06, dy)).mul(su.stars);
+    const base = dusked.mul(su.dim);
     // The wash-out, per pixel: the air mass along this direction.
     const air = min(float(1).sub(exp(su.tau.negate().div(max(dy, 0.02)))), su.cap);
     const layerFade = select(su.layerTop.greaterThan(0), float(1).sub(smoothstep(0, su.layerTop.mul(Math.PI / 180).sin(), dy)), float(1));
     const wash = select(su.washMode.lessThan(0.5), float(0), select(su.washMode.lessThan(1.5), air.mul(layerFade), float(1)));
-    const washTo = mix(skyColour, fog, step(1.5, su.washMode));
+    // A moon washed out toward the sky takes the sky without its stars (they would show through it).
+    const washTo = mix(base, fog, step(1.5, su.washMode));
+    // The stars are hazed as the moons are: the air mass along this direction washes them out toward the sky.
+    const skyColour = base.add(vec3(0.85, 0.9, 1).mul(star).mul(mix(float(0.5), float(1), h.z)).mul(float(1).sub(wash)));
     const big = layer('big', d, skyColour, wash, washTo);
     const both = layer('tiny', d, big, wash, washTo);
     return vec4(both, 1);
@@ -258,6 +304,7 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
     sky,
     moons,
     clock: { turn: { big: 0, tiny: 0 }, tinyBehind: false },
+    night: { dim: 1, dusk: 0, stars: 0, corona: 0 },
     apply(sun) {
       su.washMode.value = sky.washMode;
       su.tau.value = sky.tau;
@@ -266,6 +313,10 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
       su.live.value = sky.live ? 1 : 0;
       su.nearest.value = sky.nearest ? 1 : 0;
       su.bakeSize.value = sky.bakeSize;
+      su.dim.value = api.night.dim;
+      su.dusk.value = api.night.dusk;
+      su.stars.value = api.night.stars;
+      su.corona.value = api.night.corona;
       for (const id of ['big', 'tiny'] as const) {
         const p = moons[id];
         const u = uniforms[id];
