@@ -93,6 +93,8 @@ export class SceneDirector {
   /** Called with the scene's terrain (and where it's stopped, if the ship has landed on it), or null: the scenery (main.ts). */
   onTravel: ((terrain: string | null, parkedAt?: number) => void) | null = null;
   /** Called with the scene's `sky` block, or null (main.ts: the moons). */
+  /** The scene's `sky` block as loaded (the panel's Moons folder reverts to it). */
+  currentSky: SceneSky | null = null;
   onSky: ((sky: SceneSky | null) => void) | null = null;
   /** The scene's `begin`, until `takeOver` runs it. */
   private begin: Command[] = [];
@@ -133,6 +135,7 @@ export class SceneDirector {
     settings.shipFlying = flying;
     if (scene.ground) this.onTravel?.(scene.ground.terrain, scene.ground.at);
     else this.onTravel?.(scene.travel?.terrain ?? null);
+    this.currentSky = scene.sky ?? null;
     this.onSky?.(scene.sky ?? null);
     if (this.target.story?.get('ship_flying') !== undefined) this.target.story.set('ship_flying', flying);
     if (flying) {

@@ -103,6 +103,8 @@ export type MoonId = 'big' | 'tiny';
 
 /** A scene's `sky` block (scenes.ts): the moons it shows, each with the values it sets over moons.json's defaults (its place, usually). No block: no moons. */
 export interface SceneSky {
+  /** The story clock (moons/orbit.ts): with it, moons without their own place in `moons` sit where the orbit model puts them. */
+  time?: { day: number; hour: number };
   moons?: Partial<Record<MoonId, Partial<MoonPreset>>>;
 }
 
@@ -123,6 +125,8 @@ function moonUniforms(p: MoonPreset) {
     light: uniform(new THREE.Vector3(0, 0, 1)),
     sinR: uniform(0.38),
     spin: uniform(new THREE.Vector2(1, 0)),
+    /** The story clock's turn of the surface, (cos, sin): a rotation of where the disc is read (baked or live). */
+    turn: uniform(new THREE.Vector2(1, 0)),
     seed: uniform(new THREE.Vector3()),
     seedWarp: uniform(new THREE.Vector3()),
     scale: uniform(p.scale),
@@ -166,6 +170,8 @@ export interface MoonSky {
   node: THREE.Node;
   readonly sky: SkyPreset;
   readonly moons: Record<MoonId, MoonPreset>;
+  /** The story clock's turn of each moon's surface (degrees), and whether Tiny is on Big's far side (hidden by it). Set by the scene's time. */
+  readonly clock: { turn: Record<MoonId, number>; tinyBehind: boolean };
   /** Pushes the presets' values into the uniforms; `sun`: the sun's direction (unit, world). */
   apply(sun: THREE.Vector3): void;
   /** Renders each moon's albedo into its disc texture (the baked path); returns the time it took (ms). */
@@ -208,13 +214,16 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
     const len = sqrt(x.mul(x).add(y.mul(y)));
     const pixel = max(fwidth(len), 1e-4);
     const cover = clamp(float(1).sub(len).div(max(pixel, u.limb)), 0, 1).mul(step(0, dot(d, u.m))).mul(u.on);
+    // The surface's own day: the lookup turned about the disc's centre (the same as `spin`, and it works on the baked disc).
+    const tx = x.mul(u.turn.x).sub(y.mul(u.turn.y));
+    const ty = x.mul(u.turn.y).add(y.mul(u.turn.x));
     const out = below.toVar();
     If(cover.greaterThan(0), () => {
       const albedo = vec3(0).toVar();
       If(su.live.greaterThan(0.5), () => {
-        albedo.assign(albedoNode(u, x, y));
+        albedo.assign(albedoNode(u, tx, ty));
       }).Else(() => {
-        const coord = vec2(x, y).mul(0.5).add(0.5);
+        const coord = vec2(tx, ty).mul(0.5).add(0.5);
         const snapped = floor(coord.mul(su.bakeSize)).add(0.5).div(su.bakeSize);
         const sampled = discs[id].sample(select(su.nearest.greaterThan(0.5), snapped, coord)).level(float(0)) as unknown as THREE.Node<'vec4'>;
         albedo.assign(sampled.rgb);
@@ -248,6 +257,7 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
     node,
     sky,
     moons,
+    clock: { turn: { big: 0, tiny: 0 }, tinyBehind: false },
     apply(sun) {
       su.washMode.value = sky.washMode;
       su.tau.value = sky.tau;
@@ -259,6 +269,7 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
       for (const id of ['big', 'tiny'] as const) {
         const p = moons[id];
         const u = uniforms[id];
+        u.turn.value.set(Math.cos(rad(api.clock.turn[id])), Math.sin(rad(api.clock.turn[id])));
         u.on.value = p.on ? 1 : 0;
         const el = rad(Math.min(p.elevation, 89.5));
         const az = rad(p.azimuth);
@@ -273,6 +284,12 @@ export function createMoonSky(sky: SkyPreset, moons: Record<MoonId, MoonPreset>,
         const tl = Math.hypot(tx, ty);
         if (tl < 1e-4) [tx, ty] = [0, 1];
         else [tx, ty] = [tx / tl, ty / tl];
+        if (id === 'tiny' && api.clock.tinyBehind) {
+          // Behind Big: hidden while inside its disc.
+          const bp = moons.big;
+          const bm = new THREE.Vector3(Math.cos(rad(bp.elevation)) * Math.sin(rad(bp.azimuth)), Math.sin(rad(bp.elevation)), Math.cos(rad(bp.elevation)) * Math.cos(rad(bp.azimuth)));
+          if (bp.on && Math.acos(THREE.MathUtils.clamp(bm.dot(m), -1, 1)) + rad(p.size / 2) < rad(bp.size / 2)) u.on.value = 0;
+        }
         u.light.value.set(Math.sin(alpha) * tx, Math.sin(alpha) * ty, Math.cos(alpha));
         u.spin.value.set(Math.cos(rad(p.spin)), Math.sin(rad(p.spin)));
         u.seed.value.copy(seedOffset(p.seed, 0));

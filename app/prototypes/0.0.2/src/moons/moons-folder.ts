@@ -4,20 +4,23 @@
 // the test page's saved default (moons.json). Scenes without a `sky` block have no moons: nothing to place.
 
 import type GUI from 'three/addons/libs/lil-gui.module.min.js';
-import type { MoonId, MoonSky } from './moon';
+import type { MoonId, MoonSky, SceneSky } from './moon';
+import { skyAt, T_0200 } from './orbit';
 import moonsFile from './moons.json';
 
 const NATURAL = moonsFile as unknown as Record<MoonId, { azimuth: number; elevation: number }>;
 const IDS: MoonId[] = ['big', 'tiny'];
 const NAMES: Record<MoonId, string> = { big: 'Big Moon', tiny: 'Tiny Moon' };
 
-export function moonsFolder(gui: GUI, moons: MoonSky, scene: () => string | null): GUI {
+export function moonsFolder(gui: GUI, moons: MoonSky, scene: () => string | null, sky: () => SceneSky | null, apply: (sky: SceneSky | null) => void): GUI {
   const folder = gui.addFolder('Moons (this scene)');
   // The readout: the scene's id, or the last action's result (until the scene changes).
+  let ready = false; // the clock's controls exist
   let message = '';
   let messageScene: string | null = null;
   const status = {
     get scene() {
+      if (ready) follow(); // runs every frame (.listen()): the clock follows the scene
       return scene() === messageScene && message ? message : (scene() ?? '');
     },
     set scene(_v: string) {},
@@ -27,6 +30,29 @@ export function moonsFolder(gui: GUI, moons: MoonSky, scene: () => string | null
     message = text;
     messageScene = scene();
   };
+  // The story clock (plan moon-orbits.md): moving it places both moons from the orbit model at once. A scene's own time
+  // is the start (the sliders follow the scene); a scene without one keeps the last.
+  const clock = { day: T_0200.day, hour: T_0200.hour };
+  let clockScene: string | null = null;
+  const place = () => {
+    const s = skyAt(clock);
+    apply({ time: { day: clock.day, hour: clock.hour } }); // the moons, their turn and the sun, all from the clock
+    bigLit.value = `${(s.big.lit * 100).toFixed(0)}% lit, ${s.big.elongation.toFixed(0)}° from the sun; Tiny ${s.tiny.front ? 'in front' : 'behind'}; sun ${s.sun.elevation.toFixed(0)}°`;
+  };
+  const bigLit = { value: '' };
+  const follow = () => {
+    if (clockScene === scene()) return;
+    clockScene = scene();
+    const t = sky()?.time;
+    if (t) Object.assign(clock, t);
+    hourCtl.updateDisplay();
+    dayCtl.updateDisplay();
+    if (t) place();
+  };
+  const dayCtl = folder.add(clock, 'day', 1, 6, 1).name('day (1 = 0200)').onChange(place);
+  const hourCtl = folder.add(clock, 'hour', 0, 32, 0.1).name('hour (32 h day, noon 16)').onChange(place);
+  folder.add(bigLit, 'value').name('Big / Tiny').disable().listen();
+  ready = true;
   // The sliders follow the scene: `.listen()` re-reads the moons' values each frame.
   for (const id of IDS) {
     const f = folder.addFolder(NAMES[id]);
@@ -35,20 +61,34 @@ export function moonsFolder(gui: GUI, moons: MoonSky, scene: () => string | null
     f.add(moons.moons[id], 'on').name('shown in this scene').disable().listen();
   }
   const actions = {
+    saveTime: async () => {
+      const id = scene();
+      if (!id) return;
+      const response = await fetch('/__scene-sky', { method: 'POST', body: JSON.stringify({ scene: id, time: { day: clock.day, hour: Math.round(clock.hour * 10) / 10 } }) });
+      say(response.ok ? `${id}: time saved (the moons follow it)` : `${id}: ${((await response.json()) as { error?: string }).error ?? 'not saved'}`);
+    },
+    revert: () => {
+      apply(sky());
+      clockScene = null;
+      follow();
+      say(`${scene() ?? ''}: back at the saved sky (not saved)`);
+    },
     save: async () => {
       const id = scene();
       if (!id) return;
       const place = (m: MoonId) => ({ azimuth: moons.moons[m].azimuth, elevation: moons.moons[m].elevation });
-      const response = await fetch('/__scene-sky', { method: 'POST', body: JSON.stringify({ scene: id, moons: { big: place('big'), tiny: place('tiny') } }) });
+      const response = await fetch('/__scene-sky', { method: 'POST', body: JSON.stringify({ scene: id, moons: { big: place('big'), tiny: place('tiny') }, time: sky()?.time }) });
       say(response.ok ? `${id}: saved` : `${id}: ${((await response.json()) as { error?: string }).error ?? 'not saved'}`);
       if (!response.ok) console.warn('[moons] not saved:', message);
     },
-    revert: () => {
+    natural: () => {
       for (const id of IDS) Object.assign(moons.moons[id], { azimuth: NATURAL[id].azimuth, elevation: NATURAL[id].elevation });
       say(`${scene() ?? ''}: back at the natural place (not saved)`);
     },
   };
-  folder.add(actions, 'save').name('Save for this scene');
-  folder.add(actions, 'revert').name('Revert to the natural place');
+  folder.add(actions, 'saveTime').name('Save this time for the scene');
+  folder.add(actions, 'revert').name('Revert to the scene as saved');
+  folder.add(actions, 'save').name('Save these places (override)');
+  folder.add(actions, 'natural').name('Moons.json place');
   return folder;
 }

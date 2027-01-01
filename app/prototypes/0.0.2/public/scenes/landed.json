@@ -3,7 +3,7 @@
   "player": { "at": [-0.2, -2.6, 3.74], "yaw": 0 },
   "ground": { "terrain": "ice-plain", "at": 14697 },
   "landmarks": [{ "file": "temple", "ahead": 200, "scale": 1.4 }],
-  "sky": { "moons": { "big": { "azimuth": -155.2, "elevation": 13.4 }, "tiny": { "azimuth": -158.1, "elevation": 24 } } },
+  "sky": { "time": { "day": 5, "hour": 21.7 } },
   "setup": [
     { "do": "seat", "id": "green" },
     { "do": "seat", "id": "kaufman" },

@@ -10,6 +10,7 @@ import * as THREE from 'three/webgpu';
 import { abs, color, float, fract, fwidth, max, min, mix, mx_fractal_noise_float, positionWorld, smoothstep, uniform, vec3 } from 'three/tsl';
 import { settings } from './settings';
 import moonsFile from './moons/moons.json';
+import { skyAt } from './moons/orbit';
 import { createMoonSky, type MoonId, type MoonPreset, type MoonSky, type SceneSky, type SkyPreset } from './moons/moon';
 
 /** The moons' look: the defaults the test page saves (moons.json); a scene's `sky` block sets what differs (its places). */
@@ -55,10 +56,24 @@ export function createWorld(scene: THREE.Scene): World {
   );
   scene.background = null;
   scene.backgroundNode = moons.node;
+  // The sun's places in settings before any scene's clock moved them (a scene without a time puts them back).
+  const sunBefore = { e: settings.sunElevationDeg, a: settings.sunAzimuthDeg, fe: settings.flightSunElevationDeg, fa: settings.flightSunAzimuthDeg };
   const setMoons = (sky: SceneSky | null): void => {
+    // The sun follows the story clock (plan moon-orbits.md). Night isn't built yet (pass 3): never below 3°.
+    const sun = sky?.time ? skyAt(sky.time).sun : null;
+    settings.sunElevationDeg = settings.flightSunElevationDeg = sun ? Math.max(sun.elevation, 3) : sunBefore.e;
+    settings.sunAzimuthDeg = settings.flightSunAzimuthDeg = sun ? sun.azimuth : sunBefore.a;
+    if (!sun) {
+      settings.flightSunElevationDeg = sunBefore.fe;
+      settings.flightSunAzimuthDeg = sunBefore.fa;
+    }
+    moons.clock.tinyBehind = sky?.time ? !skyAt(sky.time).tiny.front : false;
     for (const id of ['big', 'tiny'] as MoonId[]) {
-      const set = sky?.moons?.[id];
+      // A place written in the scene is an override; else the story clock's (when the scene has one).
+      const timed = sky?.time ? skyAt(sky.time)[id] : undefined;
+      const set = sky?.moons?.[id] ?? (timed ? { azimuth: timed.azimuth, elevation: timed.elevation } : undefined);
       Object.assign(moons.moons[id], MOON_DEFAULTS[id], set ?? {}, { on: set !== undefined });
+      moons.clock.turn[id] = sky?.time ? skyAt(sky.time)[id].spin : 0;
     }
   };
   // For reflections on metal: the same gradient, wide enough for three's PMREM (it sizes its cube

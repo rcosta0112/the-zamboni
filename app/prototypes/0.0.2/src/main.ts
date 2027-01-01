@@ -488,7 +488,7 @@ async function start(): Promise<void> {
       let moonsBaked = false;
       director.onSky = (sky) => {
         world.setMoons(sky);
-        if (sky?.moons && !moonsBaked) {
+        if ((sky?.moons || sky?.time) && !moonsBaked) {
           moonsBaked = true;
           void world.moons.bake(renderer).then((ms) => console.info(`[0.0.2] moons: discs baked in ${ms.toFixed(0)} ms`));
         }
@@ -624,7 +624,7 @@ async function start(): Promise<void> {
     doorsOpen: ship?.doors.filter((d) => d.open).map((d) => d.name) ?? [],
     wearingJetpack: settings.wearingJetpack,
   }));
-  moonsFolder(gui, world.moons, () => director?.current ?? null); // where the moons sit in this scene
+  moonsFolder(gui, world.moons, () => director?.current ?? null, () => director?.currentSky ?? null, (sky) => world.setMoons(sky)); // where the moons sit in this scene
   if (FLIGHT_TEST) {
     shipFlight!.folder(gui); // her seat's controls (take-off and landing), on top
     overlayFolder(gui); // the 2D overlay's switch

@@ -193,12 +193,19 @@ function savedTuning(): Plugin {
         writeFileSync(settingsFile, text.replace(line, `$1${value},`));
         return { saved: key };
       });
-      route('/__scene-sky', ({ scene, moons }) => {
+      route('/__scene-sky', ({ scene, moons, time }) => {
         if (typeof scene !== 'string' || !/^[\w-]+$/.test(scene)) throw new Error('bad scene');
         const file = new URL(`./public/scenes/${scene}.json`, import.meta.url);
         const text = readFileSync(file, 'utf8');
         const line = /^(\s*)"sky":.*$/m;
         if (!line.test(text)) throw new Error(`scene ${scene} has no sky block (no moons in it)`);
+        const timeText = time === undefined ? '' : `"time": { "day": ${time.day}, "hour": ${time.hour} }`;
+        if (time !== undefined && !(Number.isInteger(time.day) && Number.isFinite(time.hour))) throw new Error('bad time');
+        if (time !== undefined && moons === undefined) {
+          // A time alone: the moons follow the story clock (no places of their own).
+          writeFileSync(file, text.replace(line, `$1"sky": { ${timeText} },`));
+          return { saved: scene };
+        }
         const out: Record<string, { azimuth: number; elevation: number }> = {};
         for (const id of ['big', 'tiny']) {
           const { azimuth, elevation } = moons?.[id] ?? {};
@@ -206,7 +213,7 @@ function savedTuning(): Plugin {
           out[id] = { azimuth: Math.round(azimuth * 10) / 10, elevation: Math.round(elevation * 10) / 10 };
         }
         const moonsText = Object.entries(out).map(([id, m]) => `"${id}": { "azimuth": ${m.azimuth}, "elevation": ${m.elevation} }`).join(', ');
-        writeFileSync(file, text.replace(line, `$1"sky": { "moons": { ${moonsText} } },`));
+        writeFileSync(file, text.replace(line, `$1"sky": { ${timeText ? timeText + ', ' : ''}"moons": { ${moonsText} } },`));
         return { saved: scene };
       });
     },
